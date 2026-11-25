@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -22,8 +23,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        //android.util.Log.i("mkdebug", "MainActivity.onCreate")
         startOverlayService()
+        handleIncomingIntent(intent)
+
         setContent {
             ClipboardHistoryTheme {
                 val uiState by viewModel.uiState.collectAsState()
@@ -37,7 +39,10 @@ class MainActivity : ComponentActivity() {
                     onAddClip = viewModel::onAddClip,
                     onSearchActivated = viewModel::onSearchActivated,
                     onSearchDeactivated = viewModel::onSearchDeactivated,
-                    onToggleBubbles = viewModel::onToggleBubbles
+                    onToggleBubbles = viewModel::onToggleBubbles,
+                    onClearHistory = viewModel::onClearHistory,
+                    onSaveNote = viewModel::onSaveNote,
+                    onSecureClip = viewModel::onSecureClip
                 )
             }
         }
@@ -45,8 +50,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        //android.util.Log.i("mkdebug", "MainActivity.onResume")
         viewModel.onResumeClipboard(readSystemClipboardText())
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
     }
 
     private fun readSystemClipboardText(): String? {
@@ -67,6 +77,23 @@ class MainActivity : ComponentActivity() {
             startForegroundService(intent)
         } else {
             startService(intent)
+        }
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action
+        if (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE) {
+            val sourcePackage = callingActivity?.packageName ?: intent.`package`
+            viewModel.handleShareIntent(intent, sourcePackage) { savedCount ->
+                if (savedCount > 0) {
+                    Toast.makeText(
+                        this,
+                        "Saved $savedCount item(s) to Clipboard History",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
     }
 }

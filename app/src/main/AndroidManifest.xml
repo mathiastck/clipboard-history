@@ -18,16 +18,31 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.ClipboardHistory">
 
-        <!-- Main Activity (allowEmbedded so it can open inside a notification bubble) -->
+        <!-- Main Activity & Share Target Receiver (allowEmbedded so it can open inside a notification bubble) -->
         <activity
             android:name=".ui.main.MainActivity"
             android:exported="true"
             android:allowEmbedded="true"
             android:label="@string/app_name"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.ClipboardHistory">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Share Target Intent Filter for single items (all MIME types) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+
+            <!-- Share Target Intent Filter for multiple items (all MIME types) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
 

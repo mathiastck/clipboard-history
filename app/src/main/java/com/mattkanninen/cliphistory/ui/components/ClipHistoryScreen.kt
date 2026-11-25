@@ -5,13 +5,17 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,18 +25,21 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -81,25 +89,28 @@ fun ClipHistoryScreen(
     onAddClip: (String) -> Unit,
     onSearchActivated: () -> Unit,
     onSearchDeactivated: () -> Unit,
-    onToggleBubbles: () -> Unit
+    onToggleBubbles: () -> Unit,
+    onClearHistory: () -> Unit = {},
+    //TODO discuss onSaveNote do we know its intent?
+    onSaveNote: (String) -> Unit = {},
+    onSecureClip: (ClipboardEntry) -> Unit = {}
 ) {
     val context = LocalContext.current
 
-    //TODO: move these lists to a data class in or near view model
     val focusManager = LocalFocusManager.current
     val categories = if (uiState.isSearchActive) {
-        listOf("All", "Text", "URL", "Code")
+        listOf("All", "Text", "URL", "SECURE")
     } else {
-        listOf("All", "Unpinned", "Pinned")
+        listOf("All", "Unpinned", "Pinned", "SECURE")
     }
     var showMenu by remember { mutableStateOf(false) }
     var addText by remember { mutableStateOf("") }
+    var isAddFocused by remember { mutableStateOf(false) }
+    var isSearchFocused by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     var lastSeenTopId by remember { mutableStateOf<Long?>(null) }
 
     val topId = uiState.clips.firstOrNull()?.id
-    // TODO: if autoscroll annoys (loses scroll position), replace with an
-    // up-arrow badge signaling new data instead of jumping to it.
     LaunchedEffect(topId) {
         if (lastSeenTopId != null && topId != null && topId != lastSeenTopId
             && !uiState.isSearchActive
@@ -125,6 +136,7 @@ fun ClipHistoryScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+            //TODO externalize strings, Matt assumes strings.xml
                 title = { Text("Clipboard History", fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -134,7 +146,6 @@ fun ClipHistoryScreen(
                         IconButton(onClick = onSearchActivated) {
                             Icon(
                                 imageVector = Icons.Default.Search,
-                                //TODO externalize strings
                                 contentDescription = "Search"
                             )
                         }
@@ -150,13 +161,13 @@ fun ClipHistoryScreen(
                             expanded = showMenu,
                             onDismissRequest = { showMenu = false }
                         ) {
-                            // TODO: clear-all lives here one day (with confirm). No rush.
                             DropdownMenuItem(
-                                text = { Text("Clear all (coming soon)") },
-                                enabled = false,
-                                onClick = { showMenu = false }
+                                text = { Text("Clear unpinned history") },
+                                onClick = {
+                                    showMenu = false
+                                    onClearHistory()
+                                }
                             )
-                            // TODO: biometric lock option in this menu.
                             DropdownMenuItem(
                                 text = { Text("Biometric lock (coming soon)") },
                                 enabled = false,
@@ -183,7 +194,6 @@ fun ClipHistoryScreen(
                                     )
                                 }
                             )
-                            // TODO: edge panel option in this menu (SAW overlay: position, auto-collapse, per-app exclusion).
                             DropdownMenuItem(
                                 text = { Text("Edge panel (coming soon)") },
                                 enabled = false,
@@ -201,14 +211,30 @@ fun ClipHistoryScreen(
                 .padding(padding)
                 .padding(16.dp)
         ) {
-            // Entry field: manual add by default, search on demand
+            // Expandable Multiline Text Editor / Entry field
             if (uiState.isSearchActive) {
+                val isExpanded = isSearchFocused || uiState.searchQuery.isNotEmpty()
                 OutlinedTextField(
                     value = uiState.searchQuery,
                     onValueChange = onSearchQueryChanged,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize()
+                        .onFocusChanged { isSearchFocused = it.isFocused }
+                        .then(
+                            if (isExpanded) {
+                                Modifier.fillMaxHeight(0.45f)
+                            } else {
+                                Modifier
+                            }
+                        ),
                     placeholder = { Text("Search clipboard history...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Default.Edit else Icons.Default.Search,
+                            contentDescription = if (isExpanded) "Text Editor" else "Search"
+                        )
+                    },
                     trailingIcon = {
                         IconButton(onClick = {
                             focusManager.clearFocus()
@@ -217,18 +243,35 @@ fun ClipHistoryScreen(
                             Icon(Icons.Default.Clear, contentDescription = "Exit Search")
                         }
                     },
-                    singleLine = true,
+                    singleLine = !isExpanded,
+                    minLines = if (isExpanded) 6 else 1,
                     shape = RoundedCornerShape(24.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })
                 )
             } else {
+                val isExpanded = isAddFocused || addText.isNotEmpty()
                 OutlinedTextField(
                     value = addText,
                     onValueChange = { addText = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Add a clip...") },
-                    leadingIcon = { Icon(Icons.Default.Add, contentDescription = "Add") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize()
+                        .onFocusChanged { isAddFocused = it.isFocused }
+                        .then(
+                            if (isExpanded) {
+                                Modifier.fillMaxHeight(0.45f)
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    placeholder = { Text("Add a clip or note...") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Default.Edit else Icons.Default.Add,
+                            contentDescription = if (isExpanded) "Text Editor" else "Add"
+                        )
+                    },
                     trailingIcon = {
                         if (addText.isNotBlank()) {
                             IconButton(onClick = { submitAdd() }) {
@@ -236,7 +279,8 @@ fun ClipHistoryScreen(
                             }
                         }
                     },
-                    singleLine = true,
+                    singleLine = !isExpanded,
+                    minLines = if (isExpanded) 6 else 1,
                     shape = RoundedCornerShape(24.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submitAdd() })
@@ -285,7 +329,11 @@ fun ClipHistoryScreen(
                                 copyToClipboard(context, clip.content)
                             },
                             onTogglePin = { onTogglePin(clip) },
-                            onDelete = { onDeleteClip(clip) }
+                            onDelete = { onDeleteClip(clip) },
+                            onEditNote = { textToEdit ->
+                                addText = textToEdit
+                            },
+                            onSecureClip = { onSecureClip(clip) }
                         )
                     }
                 }
@@ -294,19 +342,30 @@ fun ClipHistoryScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ClipItemCard(
     clip: ClipboardEntry,
     onCopyClick: () -> Unit,
     onTogglePin: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onEditNote: (String) -> Unit = {},
+    onSecureClip: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val dateFormat = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
+    var showContextMenu by remember { mutableStateOf(false) }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCopyClick() },
+            .combinedClickable(
+                onClick = { onCopyClick() },
+                onLongClick = {
+                    onCopyClick() // 1. Copy to clipboard & show cool toast
+                    showContextMenu = true // 2. Surface long press context menu
+                }
+            ),
         colors = CardDefaults.cardColors(
             containerColor = if (clip.isPinned) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
@@ -325,8 +384,9 @@ fun ClipItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val categoryText = when {
+                //TODO lets use kotlin data classes instead of these magic strings, or an enum, we can discuss
                     clip.content.startsWith("http://") || clip.content.startsWith("https://") -> "URL"
-                    clip.content.contains("{") || clip.content.contains("val ") || clip.content.contains("fun ") -> "Code"
+                    clip.content.contains("[SECURE]") || clip.content.contains("{") || clip.content.contains("val ") || clip.content.contains("fun ") || clip.content.contains("key") || clip.content.contains("token") || clip.content.contains("password") -> "SECURE"
                     else -> "Text"
                 }
 
@@ -370,8 +430,86 @@ fun ClipItemCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp
             )
+
+            // Long Press Context Menu
+            DropdownMenu(
+                expanded = showContextMenu,
+                onDismissRequest = { showContextMenu = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("SECURE THIS") },
+                    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = "Secure This") },
+                    onClick = {
+                        showContextMenu = false
+                        onSecureClip()
+                        Toast.makeText(context, "Marked as SECURE", Toast.LENGTH_SHORT).show()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(if (clip.isPinned) "Unpin Note" else "Pin Note") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (clip.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = "Pin"
+                        )
+                    },
+                    onClick = {
+                        showContextMenu = false
+                        onTogglePin()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Copy to Clipboard") },
+                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = "Copy") },
+                    onClick = {
+                        showContextMenu = false
+                        onCopyClick()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Edit Note") },
+                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = "Edit") },
+                    onClick = {
+                        showContextMenu = false
+                        onEditNote(clip.content)
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Share Note") },
+                    //TODO Share works to open chrome, which is cool, but I also want an Open option, which opens chrome
+                    leadingIcon = { Icon(Icons.Default.Share, contentDescription = "Share") },
+                    onClick = {
+                        showContextMenu = false
+                        shareText(context, clip.content)
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete Note", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "Delete",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    },
+                    onClick = {
+                        showContextMenu = false
+                        onDelete()
+                    }
+                )
+            }
         }
     }
+}
+
+private fun shareText(context: Context, text: String) {
+    val sendIntent = Intent().apply {
+        action = Intent.ACTION_SEND
+        putExtra(Intent.EXTRA_TEXT, text)
+        type = "text/plain"
+    }
+    val shareIntent = Intent.createChooser(sendIntent, "Share note via")
+    context.startActivity(shareIntent)
 }
 
 private fun copyToClipboard(context: Context, text: String) {

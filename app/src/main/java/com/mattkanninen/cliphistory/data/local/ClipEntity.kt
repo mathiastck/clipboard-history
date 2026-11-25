@@ -16,9 +16,11 @@ data class ClipEntity(
     companion object {
         const val CATEGORY_TEXT = "Text"
 
-        //TODO MK
+        //TODO these should be a kotlin data type or an enum
         const val CATEGORY_URL = "URL"
-        const val CATEGORY_CODE = "Code"
+
+
+        const val CATEGORY_SECURE = "SECURE"
         const val CATEGORY_PINNED = "Pinned"
     }
 }
